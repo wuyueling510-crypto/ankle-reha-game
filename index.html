@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>呼吸膈肌运动可视化</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        /* 自定义动画和样式 */
+        @keyframes pulse {
+            0%, 100% { opacity: 0.5; }
+            50% { opacity: 1; }
+        }
+        .animate-pulse {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-slate-200 flex items-center justify-center p-4 font-sans">
+    <div id="app" class="flex flex-col items-center w-full max-w-4xl p-6 bg-slate-50 rounded-xl shadow-lg border border-slate-200">
+        <div class="w-full flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+            <div>
+                <h2 class="text-2xl font-bold text-slate-800">膈肌呼吸机制：手动精细控制</h2>
+                <p class="text-slate-500 text-sm">拖动进度条，深度观察膈肌的力学演变</p>
+            </div>
+            <div class="flex flex-col md:flex-row gap-2 items-end">
+                <div class="flex gap-2">
+                    <button 
+                        id="play-pause-btn" 
+                        class="p-2 rounded-full shadow transition-all bg-blue-100 text-blue-600"
+                        title="暂停"
+                    >
+                        <i class="fas fa-pause"></i>
+                    </button>
+                    <button 
+                        id="copd-toggle-btn"
+                        class="px-4 py-2 rounded-lg font-medium transition-all shadow-md bg-blue-600 text-white"
+                    >
+                        正常生理
+                    </button>
+                </div>
+                <span id="manual-mode-indicator" class="flex items-center gap-1 text-[10px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded border border-amber-200 hidden">
+                    <i class="fas fa-mouse-pointer"></i> 手动模式已开启
+                </span>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 w-full">
+            <!-- SVG 区域 -->
+            <div class="relative bg-white p-4 rounded-xl border border-slate-200 flex flex-col items-center overflow-hidden min-h-[480px]">
+                <div class="absolute top-4 left-4 flex flex-col gap-1 z-10">
+                    <div id="breath-phase" class="text-xl font-black transition-colors text-blue-500">
+                        吸气阶段 ↓
+                    </div>
+                    <div id="breath-intensity" class="text-[11px] text-slate-400 font-medium">
+                       强度: 50%
+                    </div>
+                </div>
+                
+                <svg id="diaphragm-svg" viewBox="0 0 400 450" class="w-full h-auto max-h-[400px]">
+                    <path d="M100,50 Q200,30 300,50 L330,360 Q200,395 70,360 Z" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
+                    
+                    <g id="lungs-group" transform="translate(200, 50) scale(0.91) translate(-200, -50)">
+                        <path 
+                            d="M120,60 Q200,40 280,60 Q310,200 290,320 Q200,345 110,320 Q90,200 120,60" 
+                            fill="#dbeafe" 
+                            stroke="#3b82f6" 
+                            strokeWidth="2.5" 
+                        />
+                    </g>
+
+                    <!-- 膈肌路径 -->
+                    <path 
+                        id="diaphragm-path"
+                        d="M75,310 Q200,310 325,310"
+                        fill="none" 
+                        stroke="#16a34a" 
+                        strokeWidth="12" 
+                        strokeLinecap="round"
+                    />
+
+                    <text id="diaphragm-text" x="200" y="350" textAnchor="middle" class="text-[12px] font-bold fill-green-700">
+                        膈肌柔韧切换
+                    </text>
+                </svg>
+
+                <!-- 进度条控制 -->
+                <div class="w-full px-4 mt-2">
+                    <div class="flex justify-between text-[10px] text-slate-400 mb-1 font-bold">
+                        <span>呼气末 (拱形)</span>
+                        <span>吸气末 (扁平)</span>
+                        <span>呼气末 (拱形)</span>
+                    </div>
+                    <input 
+                        id="breath-slider" 
+                        type="range" 
+                        min="0" 
+                        max="100" 
+                        value="50"
+                        class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                    />
+                    <div class="flex justify-center mt-2">
+                        <button 
+                            id="reset-btn"
+                            class="text-[10px] text-blue-600 hover:underline flex items-center gap-1"
+                        >
+                            <i class="fas fa-redo"></i> 恢复自动同步
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 文字解析 -->
+            <div class="flex flex-col gap-4">
+                <div class="p-4 bg-white rounded-xl border border-slate-200 shadow-sm">
+                    <h3 class="flex items-center gap-2 font-bold text-slate-800 mb-3 text-sm">
+                        <i class="fas fa-info-circle text-blue-500"></i>
+                        手动观察指南
+                    </h3>
+                    <p class="text-xs text-slate-600 leading-relaxed mb-4">
+                        请尝试将滑块停在 <strong>25%（吸气最深处）</strong>，你会发现正常膈肌变得像直线一样平，而 COPD 膈肌依然是一个位置极低的“微弧”。
+                    </p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="p-2 bg-slate-50 rounded border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 block mb-1">正常状态</span>
+                            <span class="text-xs text-green-700">形态变化范围大，像强力泵</span>
+                        </div>
+                        <div class="p-2 bg-slate-50 rounded border border-slate-100">
+                            <span class="text-[10px] font-bold text-slate-400 block mb-1">COPD 状态</span>
+                            <span class="text-xs text-orange-700">形态范围极窄，像漏气的泵</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="mechanics-info" class="p-4 bg-blue-50 rounded-xl border border-blue-200 transition-all">
+                    <h3 class="flex items-center gap-2 font-bold text-slate-800 mb-2 text-sm">
+                        <i class="fas fa-exclamation-circle text-blue-500"></i>
+                        力学死循环
+                    </h3>
+                    <p class="text-xs text-slate-700 leading-relaxed">
+                        当你手动拖动时，注意看 <strong>肺部的回缩</strong>。COPD 患者的肺无法回缩到足够小（0%位置），导致膈肌无法被推回到高位的圆拱形。这就是“过度充气”——旧的气出不来，新的气进不去。
+                    </p>
+                </div>
+
+                <div class="p-4 bg-slate-900 rounded-xl text-white shadow-xl">
+                    <h4 class="text-sm font-bold mb-2 flex items-center gap-2">
+                        <i class="fas fa-redo text-blue-400"></i> 
+                        物理康复：腹式呼吸训练
+                    </h4>
+                    <p class="text-[11px] text-slate-400 leading-relaxed">
+                        在手动拖动滑块从 25% 回到 50% 时，模拟的是呼气。康复训练强调呼气时放松胸部，让腹部自然凹陷，这有助于膈肌顶端尽量上升，为下一次吸气“蓄能”。
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 应用状态
+        const state = {
+            isCopd: false,
+            phase: Math.PI, // 初始相位
+            isPlaying: true,
+            isManual: false
+        };
+
+        // DOM 元素
+        const elements = {
+            playPauseBtn: document.getElementById('play-pause-btn'),
+            copdToggleBtn: document.getElementById('copd-toggle-btn'),
+            manualModeIndicator: document.getElementById('manual-mode-indicator'),
+            breathPhase: document.getElementById('breath-phase'),
+            breathIntensity: document.getElementById('breath-intensity'),
+            diaphragmSvg: document.getElementById('diaphragm-svg'),
+            lungsGroup: document.getElementById('lungs-group'),
+            diaphragmPath: document.getElementById('diaphragm-path'),
+            diaphragmText: document.getElementById('diaphragm-text'),
+            breathSlider: document.getElementById('breath-slider'),
+            resetBtn: document.getElementById('reset-btn'),
+            mechanicsInfo: document.getElementById('mechanics-info')
+        };
+
+        // 动画函数
+        function animate() {
+            let animationFrame;
+            
+            const animateLoop = () => {
+                if (state.isPlaying && !state.isManual) {
+                    const speed = state.isCopd ? 0.025 : 0.018;
+                    state.phase = (state.phase + speed) % (Math.PI * 2);
+                    updateVisualization();
+                }
+                animationFrame = requestAnimationFrame(animateLoop);
+            };
+            
+            animationFrame = requestAnimationFrame(animateLoop);
+            
+            return () => cancelAnimationFrame(animationFrame);
+        }
+
+        // 更新可视化
+        function updateVisualization() {
+            // breathIntensity: 0 (呼气末) -> 1 (吸气末)
+            const breathIntensity = (Math.sin(state.phase - Math.PI / 2) + 1) / 2;
+            const isInhaling = Math.sin(state.phase) > 0;
+            
+            // 更新呼吸阶段和强度显示
+            elements.breathPhase.textContent = isInhaling ? "吸气阶段 ↓" : "呼气阶段 ↑";
+            elements.breathPhase.className = `text-xl font-black transition-colors ${isInhaling ? 'text-blue-500' : 'text-slate-400'}`;
+            elements.breathIntensity.textContent = `强度: ${Math.round(breathIntensity * 100)}%`;
+            
+            // --- 正常模式动态参数 ---
+            const nEdgeY = 300 + (breathIntensity * 20); 
+            const nControlY = 180 + (breathIntensity * 130);
+            const nLungScale = 0.82 + (breathIntensity * 0.18);
+            
+            // --- COPD 模式动态参数 ---
+            const cEdgeY = 330 + (breathIntensity * 5); 
+            const cControlY = 315 + (breathIntensity * 10);
+            const cLungScale = 0.96 + (breathIntensity * 0.04);
+
+            // 更新肺部缩放
+            const lungScale = state.isCopd ? cLungScale : nLungScale;
+            elements.lungsGroup.setAttribute('transform', `translate(200, 50) scale(${lungScale}) translate(-200, -50)`);
+            
+            // 更新膈肌路径
+            if (state.isCopd) {
+                elements.diaphragmPath.setAttribute('d', `M75,${cEdgeY} Q200,${cControlY} 325,${cEdgeY}`);
+                elements.diaphragmPath.setAttribute('stroke', '#ea580c');
+                elements.lungsGroup.querySelector('path').setAttribute('fill', '#fee2e2');
+                elements.lungsGroup.querySelector('path').setAttribute('stroke', '#ef4444');
+                elements.diaphragmText.textContent = "膈肌形态僵硬";
+                elements.diaphragmText.setAttribute('fill', '#ea580c');
+                elements.diaphragmText.setAttribute('y', cControlY + 35);
+            } else {
+                elements.diaphragmPath.setAttribute('d', `M75,${nEdgeY} Q200,${nControlY} 325,${nEdgeY}`);
+                elements.diaphragmPath.setAttribute('stroke', '#16a34a');
+                elements.lungsGroup.querySelector('path').setAttribute('fill', '#dbeafe');
+                elements.lungsGroup.querySelector('path').setAttribute('stroke', '#3b82f6');
+                elements.diaphragmText.textContent = "膈肌柔韧切换";
+                elements.diaphragmText.setAttribute('fill', '#16a34a');
+                elements.diaphragmText.setAttribute('y', nControlY + 40);
+            }
+            
+            // 更新滑块位置
+            if (!state.isManual) {
+                const sliderValue = (state.phase / (Math.PI * 2)) * 100;
+                elements.breathSlider.value = sliderValue;
+            }
+        }
+
+        // 事件监听器
+        elements.playPauseBtn.addEventListener('click', () => {
+            state.isPlaying = !state.isPlaying;
+            state.isManual = false;
+            
+            // 更新按钮图标
+            const icon = elements.playPauseBtn.querySelector('i');
+            if (state.isPlaying) {
+                icon.className = 'fas fa-pause';
+                elements.playPauseBtn.className = 'p-2 rounded-full shadow transition-all bg-blue-100 text-blue-600';
+            } else {
+                icon.className = 'fas fa-play';
+                elements.playPauseBtn.className = 'p-2 rounded-full shadow transition-all bg-white text-slate-600 hover:bg-slate-100';
+            }
+            
+            // 隐藏手动模式指示器
+            elements.manualModeIndicator.classList.add('hidden');
+        });
+
+        elements.copdToggleBtn.addEventListener('click', () => {
+            state.isCopd = !state.isCopd;
+            
+            if (state.isCopd) {
+                elements.copdToggleBtn.textContent = '慢阻肺 (COPD)';
+                elements.copdToggleBtn.className = 'px-4 py-2 rounded-lg font-medium transition-all shadow-md bg-orange-600 text-white';
+                elements.mechanicsInfo.className = 'p-4 bg-orange-50 rounded-xl border border-orange-200 transition-all';
+                elements.mechanicsInfo.querySelector('i').className = 'fas fa-exclamation-circle text-orange-600';
+            } else {
+                elements.copdToggleBtn.textContent = '正常生理';
+                elements.copdToggleBtn.className = 'px-4 py-2 rounded-lg font-medium transition-all shadow-md bg-blue-600 text-white';
+                elements.mechanicsInfo.className = 'p-4 bg-blue-50 rounded-xl border border-blue-200 transition-all';
+                elements.mechanicsInfo.querySelector('i').className = 'fas fa-exclamation-circle text-blue-500';
+            }
+        });
+
+        elements.breathSlider.addEventListener('input', (e) => {
+            state.isManual = true;
+            state.isPlaying = false;
+            
+            // 更新按钮状态
+            const icon = elements.playPauseBtn.querySelector('i');
+            icon.className = 'fas fa-play';
+            elements.playPauseBtn.className = 'p-2 rounded-full shadow transition-all bg-white text-slate-600 hover:bg-slate-100';
+            
+            // 显示手动模式指示器
+            elements.manualModeIndicator.classList.remove('hidden');
+            
+            // 更新相位
+            const val = parseFloat(e.target.value);
+            state.phase = (val / 100) * (Math.PI * 2);
+            updateVisualization();
+        });
+
+        elements.resetBtn.addEventListener('click', () => {
+            state.isManual = false;
+            state.isPlaying = true;
+            
+            // 更新按钮状态
+            const icon = elements.playPauseBtn.querySelector('i');
+            icon.className = 'fas fa-pause';
+            elements.playPauseBtn.className = 'p-2 rounded-full shadow transition-all bg-blue-100 text-blue-600';
+            
+            // 隐藏手动模式指示器
+            elements.manualModeIndicator.classList.add('hidden');
+        });
+
+        // 启动动画
+        animate();
+        updateVisualization();
+    </script>
+</body>
+</html>
